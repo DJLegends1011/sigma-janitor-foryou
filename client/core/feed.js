@@ -1,6 +1,6 @@
 // The feed as a small state machine, independent of the DOM: slates of ids in, hydrated cards out,
 // one active card at a time, optional site signals. `api` is createApi()'s shape (injected for tests).
-import { parseSlate, normalizeCard, passesFilters, makeEvent, cardEventPayloads, uuid, CARD_BATCH, QUICK_SKIP_MS, SURFACE_ID } from './recsys.js';
+import { parseSlate, normalizeCard, toJanitorRow, passesFilters, makeEvent, cardEventPayloads, uuid, CARD_BATCH, QUICK_SKIP_MS, SURFACE_ID } from './recsys.js';
 
 const PERSONALIZATION_POLLS = 4;
 const POLL_MS = 1000;
@@ -8,7 +8,7 @@ const MAX_SLATES_PER_FILL = 3; // look through up to 60 recommendations for one 
 
 export function createFeed(api, { filters = () => ({}), sendSignals = () => false, now = () => Date.now(), sleep = (ms) => new Promise(r => setTimeout(r, ms)) } = {}) {
     const seen = new Set();
-    const entries = [];          // { entry, slate, card|null, filtered }
+    const entries = [];          // { entry, slate, card|null, row|null, filtered, listed }
     let cursor = '';
     let hasMore = true;
     let index = -1;
@@ -55,7 +55,7 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
         slatesLoaded += 1;
         cursor = slate.cursor;
         hasMore = !!slate.cursor && slate.items.length > 0;
-        for (const entry of slate.items) entries.push({ entry, slate, card: null, filtered: false, hydrated: false });
+        for (const entry of slate.items) entries.push({ entry, slate, card: null, row: null, filtered: false, hydrated: false, listed: false });
         return slate.items.length;
     }
 
@@ -68,6 +68,7 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
         for (const e of todo) {
             e.hydrated = true;
             e.card = normalizeCard(byId.get(e.entry.id));
+            e.row = e.card ? toJanitorRow(byId.get(e.entry.id), e.entry.impressionId) : null;
             e.filtered = !passesFilters(e.card, f);
             if (e.filtered && e.card) {
                 if (e.card.nsfw && f.showNsfw !== true) hidden.nsfw += 1;
@@ -86,6 +87,17 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
             if (vis.length - 1 - pos >= ahead) return;
             if (entries.some(e => !e.hydrated)) { await hydrate(); continue; }
             if (slatesLoaded - startSlates >= MAX_SLATES_PER_FILL) return;
+            if (!(await loadSlate())) return;
+        }
+    }
+
+    /** Fill until `count` visible cards were never handed to the Online list (or the feed runs dry). */
+    async function fillUnlisted(count) {
+        const startSlates = slatesLoaded;
+        for (;;) {
+            if (visible().filter(v => !v.listed && v.row).length >= count) return;
+            if (entries.some(e => !e.hydrated)) { await hydrate(); continue; }
+            if (slatesLoaded - startSlates >= MAX_SLATES_PER_FILL + Math.ceil(count / 10)) return;
             if (!(await loadSlate())) return;
         }
     }
@@ -131,7 +143,7 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
                 await api.notInterested(entry.id, entry.impressionId).catch(() => {});
             }
             const e = entries.find(x => x.entry.id === entry.id);
-            if (e) e.filtered = true;
+            if (e) { e.filtered = true; e.dismissed = true; }
             await leave();
             await fill(2);
             return show(Math.min(index, visible().length - 1));
@@ -145,5 +157,45 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
             await flush();
         },
         isQuickSkip: (ms) => ms < QUICK_SKIP_MS,
+        indexOf: (id) => visible().findIndex(v => v.entry.id === id),
+        /** The next `count` cards the Online list has not shown yet, as site rows; marks them listed. */
+        async nextRows(count = 24) {
+            await fillUnlisted(count);
+            const batch = visible().filter(v => !v.listed && v.row).slice(0, count);
+            for (const v of batch) v.listed = true;
+            return batch.map(v => v.row);
+        },
+        /** "Not interested" on any card by id (the grid has no active card); with signals on, the site is told too. */
+        async dismiss(id) {
+            const e = entries.find(x => x.entry.id === id && x.card);
+            if (!e) return false;
+            if (active?.entry.id === id) { active.engaged = true; await leave(); }
+            if (sendSignals()) {
+                await emit('feed.character.not_interested', cardEventPayloads(e.entry, e.slate, e.card.creatorId, 0).notInterested);
+                await api.notInterested(e.entry.id, e.entry.impressionId).catch(() => {});
+            }
+            e.filtered = true;
+            e.dismissed = true;
+            return true;
+        },
+        isDismissed: (id) => !!entries.find(x => x.entry.id === id)?.dismissed,
+    };
+}
+
+/**
+ * One feed shared by the swipe view and the Online list, so a card opened from the grid is the same card in the
+ * swipe feed and a Pass in one counts in the other. `make()` builds a fresh feed; reset() ends the old one.
+ */
+export function createFeedHolder(make) {
+    let feed = null;
+    return {
+        current: () => (feed ??= make()),
+        peek: () => feed,
+        reset() {
+            const old = feed;
+            feed = make();
+            old?.end().catch(() => {});
+            return feed;
+        },
     };
 }

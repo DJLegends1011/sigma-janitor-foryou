@@ -1,5 +1,3 @@
-import { createApi } from './api.js';
-import { createFeed } from './core/feed.js';
 import { fillNameMacros, backdropPlan, avatarUrl } from './core/recsys.js';
 import { stopgapReadyProviderPreview } from './core/preview.js';
 
@@ -12,17 +10,17 @@ async function loadPurifyConfig() {
 }
 const fmt = n => n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
 
-export function mountView(el, ctx) {
+/** The swipe feed (design D). `feeds` is the feed shared with the Online list; `api` the shared transport. */
+export function mountView(el, ctx, { feeds, api }) {
     const esc = s => ctx.CoreAPI.escapeHtml(String(s ?? ''));
     const root = document.createElement('div');
     root.className = 'jfy-root';
     el.innerHTML = '';
     el.appendChild(root);
-    const api = createApi(ctx);
     const toast = (text, kind = 'info') => ctx.CoreAPI.showToast?.(text, kind);
     const minTokens = () => Number(ctx.settings.get('minTokens') ?? 100) || 0;
     let feed, scroller, observer, layers;
-    let cards = [], selected = 0, persona = '', layout = 'swipe';
+    let cards = [], selected = 0, persona = '', focusId = '';
     let disposed = false, entered = false, generation = 0, loading = false, previewPending = false;
     let busy = Promise.resolve(), raf = 0, scrollTimer = 0;
     let loadError = '';
@@ -96,12 +94,6 @@ export function mountView(el, ctx) {
                 <button type="button" data-act="pass" aria-label="Not interested"><i class="fa-solid fa-ban"></i><span>Pass</span></button>
             </nav></section>`;
     }
-    function gridCard(c, i) {
-        return `<div class="browse-card jfy-grid-card" data-id="${esc(c.id)}" data-i="${i}" data-act="import" role="button" tabindex="0" aria-label="Preview ${esc(c.name)}">
-            <div class="browse-card-image">${c.avatar ? `<img src="${esc(avatarUrl(c.avatar, 400))}" alt="" referrerpolicy="no-referrer" loading="lazy">` : ''}${c.nsfw ? '<span class="browse-nsfw-badge">NSFW</span>' : ''}</div>
-            <div class="browse-card-body"><div class="browse-card-name">${esc(c.name)}</div><span class="browse-card-creator-link jfy-grid-creator">${creatorImage(c)}${esc(c.creatorName)}</span><div class="jfy-tags">${tagHtml(c, 3, false)}</div></div>
-            <div class="browse-card-footer"><span class="browse-card-stat"><i class="fa-solid fa-comments"></i> ${fmt(c.chats)}</span><span class="browse-card-stat"><i class="fa-solid fa-coins"></i> ${fmt(c.tokens)}</span></div></div>`;
-    }
     function updateEnd() {
         const end = root.querySelector('.jfy-end');
         if (!end) return;
@@ -117,7 +109,6 @@ export function mountView(el, ctx) {
         scheduleScroll();
     }
     function warm(i) {
-        if (layout !== 'swipe') return;
         for (let k = i; k <= i + 3; k++) {
             const c = cards[k];
             if (!c) continue;
@@ -154,7 +145,7 @@ export function mountView(el, ctx) {
             const at = feed.cards().findIndex(c => c.id === id);
             if (at >= 0) await feed.goTo(at);
         });
-        if (layout === 'swipe' && cards.length - i <= 3) loadMore();
+        if (cards.length - i <= 3) loadMore();
     }
     function scheduleScroll() { if (!raf) raf = requestAnimationFrame(onFrame); }
     function onScroll() { scheduleScroll(); }
@@ -162,14 +153,13 @@ export function mountView(el, ctx) {
         raf = 0;
         if (!scroller || !entered) return;
         paintBackdrop();
-        if (layout === 'grid' && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < scroller.clientHeight) loadMore();
-        if (layout === 'swipe' && cards.length - selected <= 3) loadMore();
+        if (cards.length - selected <= 3) loadMore();
     }
     function setup() {
         disconnect();
-        root.innerHTML = `<div class="jfy-wrap">${layout === 'swipe' ? '<div class="jfy-bg" aria-hidden="true"><div class="jfy-bg-layer"></div><div class="jfy-bg-layer"></div></div>' : ''}<div class="jfy-scroller jfy-${layout === 'grid' ? 'grid-scroll' : 'swipe'}" tabindex="0">${layout === 'grid' ? '<div class="browse-grid jfy-grid"></div>' : ''}<div class="jfy-end" role="status"></div></div></div>`;
+        root.innerHTML = '<div class="jfy-wrap"><div class="jfy-bg" aria-hidden="true"><div class="jfy-bg-layer"></div><div class="jfy-bg-layer"></div></div><div class="jfy-scroller jfy-swipe" tabindex="0"><div class="jfy-end" role="status"></div></div></div>';
         scroller = root.querySelector('.jfy-scroller');
-        layers = layout === 'swipe' ? root.querySelectorAll('.jfy-bg-layer') : null;
+        layers = root.querySelectorAll('.jfy-bg-layer');
         shown.fill(null);
         scroller.addEventListener('scroll', onScroll, { passive: true });
         observer = new IntersectionObserver(entries => {
@@ -187,7 +177,7 @@ export function mountView(el, ctx) {
         cards = feed.cards();
         if (!cards.length) return emptyState();
         if (!scroller) setup();
-        const container = layout === 'grid' ? root.querySelector('.jfy-grid') : scroller;
+        const container = scroller;
         const end = root.querySelector('.jfy-end');
         const scrollTop = scroller.scrollTop;
         const ids = new Set(cards.map(c => c.id));
@@ -199,19 +189,19 @@ export function mountView(el, ctx) {
             let node = existing.get(c.id);
             if (!node) {
                 const template = document.createElement('template');
-                template.innerHTML = layout === 'grid' ? gridCard(c, i) : slide(c, i);
+                template.innerHTML = slide(c, i);
                 node = template.content.firstElementChild;
-                container.insertBefore(node, layout === 'grid' ? null : end);
+                container.insertBefore(node, end);
                 observer?.observe(node);
             }
             node.dataset.i = String(i);
         });
         root.querySelectorAll('img').forEach(img => { if (img.complete) imageReady({ target: img, type: img.naturalWidth ? 'load' : 'error' }); });
-        root.querySelectorAll('.browse-card-image:not(:has(img))').forEach(node => node.classList.add('loaded'));
         selected = Math.max(0, Math.min(selected, cards.length - 1));
         // Inserting before a snapped end sentinel can re-anchor Chrome to that sentinel.
         // Restore the exact offset after layout, rather than allowing append to move the feed.
         scroller.scrollTop = scrollTop;
+        applyFocus();
         warm(selected); updateEnd(); paintBackdrop(); scheduleScroll();
     }
     function loadMore() {
@@ -219,7 +209,7 @@ export function mountView(el, ctx) {
         loading = true; updateEnd();
         const token = generation;
         run(async () => {
-            try { await feed.loadMore(layout === 'grid' ? 12 : 5); }
+            try { await feed.loadMore(5); }
             finally { if (token === generation) loading = false; }
             if (token === generation) sync();
         }, token);
@@ -231,7 +221,7 @@ export function mountView(el, ctx) {
             if (ev.type === 'error') img.remove();
             return;
         }
-        const box = img.closest('.jfy-stage, .browse-card-image');
+        const box = img.closest('.jfy-stage');
         box?.classList.add('loaded');
         if (ev.type === 'error') box?.classList.add('failed');
     }
@@ -280,9 +270,9 @@ export function mountView(el, ctx) {
         const act = target.dataset.act;
         const node = target.closest('[data-id]');
         const card = cards.find(c => c.id === node?.dataset.id);
-        if (act === 'retry') { api.resetStatus(); start(); }
+        if (act === 'retry') { api.resetStatus(); start({ reset: true }); }
         else if (act === 'show-nsfw' || act === 'no-min') {
-            ctx.settings.set(act === 'show-nsfw' ? 'showNsfw' : 'minTokens', act === 'show-nsfw' ? true : 0); start();
+            ctx.settings.set(act === 'show-nsfw' ? 'showNsfw' : 'minTokens', act === 'show-nsfw' ? true : 0); start({ reset: true });
         } else if (act === 'expand') {
             if (ev.target.closest('a') && target.classList.contains('jfy-desc')) return;
             toggleDescription(target);
@@ -305,26 +295,30 @@ export function mountView(el, ctx) {
     }
     function onKey(ev) {
         if (!entered || disposed || ev.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
-        const action = ev.target.closest?.('.jfy-desc, .jfy-grid-card');
+        const action = ev.target.closest?.('.jfy-desc');
         if (action && root.contains(action) && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); action.click(); return; }
-        if (layout !== 'swipe') return;
         // an open bio scrolls with the arrow keys; don't steal them for the feed
         if (ev.target.closest?.('.jfy-desc, .jfy-desc-inner')) return;
         if (ev.key === 'ArrowDown' || ev.key === 'j') { ev.preventDefault(); step(1); }
         else if (ev.key === 'ArrowUp' || ev.key === 'k') { ev.preventDefault(); step(-1); }
     }
-    function start() {
+    // a card asked for from the Online list ("Open in swipe feed"): jump to it once it is drawn
+    function applyFocus() {
+        if (!focusId || !scroller) return;
+        const i = cards.findIndex(c => c.id === focusId);
+        if (i < 0) return;
+        focusId = '';
+        selected = i;
+        scroller.scrollTop = i * scroller.clientHeight;
+        if (entered) run(async () => { await feed.goTo(feed.indexOf(cards[i].id)); });
+    }
+    function start({ reset = false } = {}) {
         if (disposed) return;
-        const oldFeed = feed;
-        busy = busy.then(() => oldFeed?.end());
         generation++;
         loading = false; loadError = ''; cards = []; selected = 0;
-        layout = ctx.settings.get('layout') === 'grid' ? 'grid' : 'swipe';
         disconnect();
-        feed = createFeed(api, {
-            filters: () => ({ showNsfw: ctx.settings.get('showNsfw') === true, minTokens: minTokens() }),
-            sendSignals: () => ctx.settings.get('sendSignals') === true,
-        });
+        // the shared feed ends the old one itself on a reset
+        feed = reset ? feeds.reset() : feeds.current();
         const nextFeed = feed, token = generation;
         root.innerHTML = '<div class="jfy-message"><p>Loading your feed…</p></div>';
         return run(async () => {
@@ -342,8 +336,8 @@ export function mountView(el, ctx) {
     return {
         enter() {
             entered = true;
-            if (!feed) return start();
-            return run(async () => { await feed.goTo(selected); fit(); warm(selected); scheduleScroll(); });
+            if (!feed || feed !== feeds.current()) return start();
+            return run(async () => { sync(); await feed.goTo(selected); fit(); warm(selected); scheduleScroll(); });
         },
         leave() {
             entered = false; clearTimeout(scrollTimer);
@@ -352,11 +346,14 @@ export function mountView(el, ctx) {
             return busy;
         },
         refresh() {
-            if (entered) return start();
-            const oldFeed = feed;
-            generation++; feed = null; cards = []; disconnect();
-            busy = busy.then(() => oldFeed?.end());
+            if (entered) return start({ reset: true });
+            generation++; feeds.reset(); feed = null; cards = []; disconnect();
             return busy;
+        },
+        /** Show this card next time the feed is drawn (or now, when it is). */
+        focus(id) {
+            focusId = String(id || '');
+            if (entered && feed && scroller) sync();
         },
         dispose() {
             disposed = true; entered = false; generation++;

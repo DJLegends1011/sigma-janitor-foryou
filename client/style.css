@@ -52,10 +52,8 @@
 .jfy-creator { font-size: var(--font-md, .85rem); opacity: .9; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .jfy-handle { all: unset; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .jfy-creator-avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid rgba(255,255,255,.25); flex: 0 0 auto; }
-.jfy-grid-creator { display: inline-flex; align-items: center; gap: 5px; }
-.jfy-grid-creator .jfy-creator-avatar { width: 18px; height: 18px; }
 .jfy-handle:hover { text-decoration: underline; color: var(--accent, #4a9eff); }
-.jfy-handle:focus-visible, .jfy-tag:focus-visible, .jfy-desc:focus-visible, .jfy-grid-card:focus-visible { outline: 2px solid var(--accent, #4a9eff); outline-offset: 2px; }
+.jfy-handle:focus-visible, .jfy-tag:focus-visible, .jfy-desc:focus-visible { outline: 2px solid var(--accent, #4a9eff); outline-offset: 2px; }
 .jfy-creator .fa-circle-check { color: var(--accent, #4a9eff); }
 .jfy-dot { opacity: .6; margin: 0 2px; }
 .jfy-name { margin: 0; font-size: var(--font-xl, 1.3rem); line-height: 1.2; text-wrap: balance; }
@@ -103,8 +101,6 @@
     color: #fff; background: color-mix(in srgb, var(--cl-danger-text, #ff6b7a) 70%, black);
 }
 .jfy-end { min-height: 96px; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 16px; scroll-snap-align: end; }
-.jfy-grid-scroll { padding: 12px; }
-.jfy-grid-card { cursor: pointer; }
 .jfy-message { padding: 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .jfy-message-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .jfy-error, .jfy-error p { color: var(--cl-danger-text, #ff6b7a); }

@@ -105,6 +105,44 @@ export function normalizeCard(item) {
     };
 }
 
+// The marker a row of ours carries, so a result button can tell the feed's rows from the site's own.
+export const ROW_MARK = 'foryou_impression_id';
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" };
+const decodeEntities = (s) => String(s || '').replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, k) => ENTITIES[k]);
+
+/**
+ * A hydrated card as a row of the JanitorAI site's own search (the shape its grid and preview draw), plus ROW_MARK.
+ * Mirrors the site's listing normalizer field for field; unknown shapes answer null.
+ */
+export function toJanitorRow(item, impressionId = '') {
+    const c = item?.character;
+    if (!c || !isUuid(c.id) || c.is_deleted || c.is_force_remove || c.is_public === false) return null;
+    const tags = [
+        ...(Array.isArray(c.tags) ? c.tags : []).filter(t => t?.name).map(t => ({ name: String(t.name), slug: String(t.slug || t.name).toLowerCase(), id: t.id })),
+        ...(Array.isArray(c.custom_tags) ? c.custom_tags : []).map(t => typeof t === 'string'
+            ? { name: t, slug: t.toLowerCase() }
+            : { name: String(t?.name || ''), slug: String(t?.slug || '') }).filter(t => t.name),
+    ];
+    return {
+        character_id: c.id,
+        name: decodeEntities(c.chat_name || c.name || 'Unknown'),
+        avatar: typeof c.avatar === 'string' ? c.avatar : '',
+        raw_avatar: typeof c.raw_avatar === 'string' ? c.raw_avatar : '',
+        description: decodeEntities(c.description || ''),
+        tags,
+        creator_name: decodeEntities(c.creator_name || ''),
+        creator_id: String(c.creator_id || ''),
+        created_at: String(c.created_at || c.first_published_at || ''),
+        is_nsfw: c.is_nsfw === true,
+        chat_count: Number(c.stats?.chat) || 0,
+        message_count: Number(c.stats?.message) || 0,
+        total_tokens: Number(c.total_tokens || c.token_counts?.total_tokens) || 0,
+        is_proxy_enabled: c.is_proxy_enabled,
+        [ROW_MARK]: String(impressionId || ''),
+    };
+}
+
 /**
  * {{user}} / {{char}} in display text, answered the way a chat would: the active Sigma persona's name and the
  * character's chat name. Case-insensitive like Sigma's own macros; a missing name leaves the macro as written.

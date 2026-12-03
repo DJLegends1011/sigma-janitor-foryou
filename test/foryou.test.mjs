@@ -6,7 +6,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fillNameMacros, CARD_BATCH, homePath, cardsPath, parseSlate, normalizeCard, passesFilters, makeEvent, cardEventPayloads, avatarUrl, characterUrl } from '../client/core/recsys.js';
 import { stopgapJanitorToken, decodeExpiry } from '../client/core/session.js';
-import { createFeed } from '../client/core/feed.js';
+import { createFeed, createFeedHolder } from '../client/core/feed.js';
+import { toJanitorRow, ROW_MARK } from '../client/core/recsys.js';
+import { isFeedRow, LIST_BATCH } from '../client/online-list.js';
 import * as swipe from '../client/core/recsys.js';
 import * as preview from '../client/core/preview.js';
 import { register } from '../server/index.js';
@@ -284,6 +286,113 @@ test('server: a missing browser door degrades to unavailable', () => {
 });
 
 // ---------- boundary lint (Sigma's extension-kit), when a checkout is beside us ----------
+// ---------- Online list (browse.list, api 2.12) ----------
+// The fields the JanitorAI site's own card and preview read from a listing row (janitorai-browse.js createCard,
+// janitorai-api.js normalizeHampterHit in Sigma 1.5.0): a row of ours must carry every one.
+const SITE_ROW_KEYS = ['character_id', 'name', 'avatar', 'raw_avatar', 'description', 'tags', 'creator_name', 'creator_id',
+    'created_at', 'is_nsfw', 'chat_count', 'message_count', 'total_tokens', 'is_proxy_enabled'];
+
+test('row: a live cards item becomes a JanitorAI listing row with our marker', () => {
+    const item = fx.cards.items[0];
+    const row = toJanitorRow(item, 'imp-1');
+    for (const k of SITE_ROW_KEYS) assert.ok(k in row, k);
+    assert.equal(row.character_id, item.character.id);
+    assert.equal(row.avatar, item.character.avatar, 'the raw avatar name: the site builds its own sized URL');
+    assert.equal(row.chat_count, item.character.stats?.chat || 0);
+    assert.deepEqual(row.tags.slice(-item.character.custom_tags.length).map(t => t.name), item.character.custom_tags, 'custom tags after site tags');
+    assert.equal(row[ROW_MARK], 'imp-1');
+    assert.ok(isFeedRow(row) && isFeedRow({ ...row }), 'a frozen copy keeps the marker');
+    assert.equal(isFeedRow({ character_id: row.character_id }), false, "the site's own rows have none");
+    assert.equal(toJanitorRow({ character: { ...item.character, is_public: false } }), null);
+    assert.equal(toJanitorRow({ character: { ...item.character, name: 'A &amp; B', chat_name: '' } }).name, 'A & B');
+});
+
+test('list: each ask is the next batch, never a card already listed, filters applied', async () => {
+    const api = fakeApi({ pages: 4, perPage: 10, nsfwEvery: 4 });
+    const feed = createFeed(api, { sleep: async () => {} });
+    const a = await feed.nextRows(12);
+    const b = await feed.nextRows(12);
+    assert.equal(a.length, 12);
+    assert.equal(b.length, 12);
+    const ids = [...a, ...b].map(r => r.character_id);
+    assert.equal(new Set(ids).size, 24, 'no repeats across asks');
+    assert.ok(ids.every(cid => Number(cid.slice(-3)) % 4 !== 0), 'NSFW stays hidden with Show NSFW off');
+    const rest = await feed.nextRows(50);
+    assert.equal(a.length + b.length + rest.length, 30, 'the feed runs dry: 40 recommendations, 10 NSFW');
+    assert.deepEqual(await feed.nextRows(5), []);
+    assert.equal(LIST_BATCH, 24);
+});
+
+test('list: Pass from the grid hides the card in both faces and tells the site only with Teach on', async () => {
+    for (const teach of [false, true]) {
+        const api = fakeApi({ pages: 1, perPage: 6 });
+        const feed = createFeed(api, { sendSignals: () => teach, sleep: async () => {} });
+        const rows = await feed.nextRows(6);
+        const target = rows[2].character_id;
+        assert.equal(await feed.dismiss(target), true);
+        assert.equal(feed.isDismissed(target), true);
+        assert.equal(feed.cards().some(c => c.id === target), false, 'gone from the swipe feed too');
+        assert.equal(feed.indexOf(target), -1);
+        assert.deepEqual(api.calls.feedback, teach ? [[target, rows[2][ROW_MARK]]] : []);
+        await feed.end();
+        assert.equal(api.calls.events.some(e => e.name === 'feed.character.not_interested'), teach);
+        assert.equal(await feed.dismiss(id(999)), false, 'an unknown id is refused');
+    }
+});
+
+test('shared feed: current() is one feed, reset() ends the old one and hands a new one', async () => {
+    let made = 0, ended = 0;
+    const holder = createFeedHolder(() => ({ n: ++made, end: async () => { ended++; } }));
+    assert.equal(holder.peek(), null);
+    const a = holder.current();
+    assert.equal(holder.current(), a);
+    const b = holder.reset();
+    assert.notEqual(a, b);
+    assert.equal(holder.current(), b);
+    await new Promise(r => setImmediate(r));
+    assert.equal(ended, 1);
+});
+
+// ---------- in Σ: the list and the result buttons are registered as the site expects ----------
+const kitPath = [process.env.SIGMA_DIR && path.join(process.env.SIGMA_DIR, 'tools/extension-kit/index.mjs'),
+    'D:/ProjectSigma-main/tools/extension-kit/index.mjs'].filter(Boolean).find(p => fs.existsSync(p));
+
+test('in Σ: For You is a JanitorAI list; Pass / Open in swipe feed show only on its rows', { skip: !kitPath && 'no Σ checkout' }, async () => {
+    const { startSigma } = await import(pathToFileURL(kitPath).href);
+    const sigma = await startSigma({ extensions: [path.resolve(here, '..')] });
+    let page;
+    try {
+        await sigma.session.enable('janitor-foryou', true);
+        page = await sigma.session.page();
+        const toasts = [];
+        page.CoreAPI.showToast = (text, kind) => { toasts.push([text, kind]); };
+        await page.boot();
+        const H = page.host;
+        const lists = H.listsFor('janitorai');
+        assert.deepEqual(lists.map(l => [l.key, l.label]), [['janitor-foryou/foryou', 'For You']]);
+        assert.equal(H.listsFor('chub').length, 0, 'JanitorAI only');
+        const actions = H.getActions('browseResult');
+        assert.deepEqual(actions.map(a => a.key).sort(), ['browseResult:janitor-foryou/open-swipe', 'browseResult:janitor-foryou/pass']);
+        const ours = toJanitorRow(fx.cards.items[0], 'imp');
+        const ctxFor = (providerId, hit) => Object.freeze({ providerId, key: hit.character_id, hit: Object.freeze({ ...hit }), surface: 'card', anchor: null });
+        const open = actions.find(a => a.key.endsWith('/open-swipe'));
+        assert.equal(H.actionShows(open, { ...ctxFor('janitorai', ours), surface: 'preview' }), false, 'Open in swipe feed is not offered in the preview (it would stay open over the feed)');
+        for (const a of actions) {
+            assert.equal(H.actionShows(a, ctxFor('janitorai', ours)), true, `${a.key} on a For You row`);
+            const { [ROW_MARK]: _, ...siteRow } = ours;
+            assert.equal(H.actionShows(a, ctxFor('janitorai', siteRow)), false, `${a.key} not on the site's own rows`);
+            assert.equal(H.actionShows(a, ctxFor('chub', ours)), false, `${a.key} not on another site`);
+        }
+        // signed out in this throwaway Σ: the list answers no rows and says why in its own toast
+        const rows = await H.runList('janitor-foryou/foryou', { providerId: 'janitorai' });
+        assert.deepEqual(rows, []);
+        assert.ok(toasts.some(([t, k]) => /^Janitor For You: /.test(t) && k === 'error'), JSON.stringify(toasts));
+    } finally {
+        page?.close();
+        await sigma.close();
+    }
+});
+
 test('lintExtension passes', async (t) => {
     const sigma = process.env.SIGMA_DIR || 'D:/ProjectSigma-main';
     const lint = path.join(sigma, 'tools', 'extension-kit', 'lint.mjs');

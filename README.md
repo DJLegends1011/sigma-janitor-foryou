@@ -6,11 +6,11 @@
   <img src="docs/images/desktop.png" alt="The For You swipe feed on desktop, with the action rail beside the card" width="520">
 </p>
 
-> **Status: 0.1.0 work-in-progress.** Swipe feed and optional native Grid layout; import opens Sigma's own JanitorAI preview.
+> **Status: 0.2.0 work-in-progress.** Swipe feed as its own view, plus a For You list in Online > JanitorAI; import opens Sigma's own JanitorAI preview.
 
-JanitorAI's personalized **For you** feed (`janitorai.com/?segment=discover`, `/foru/<id>`) inside Sigma: one recommended
+**JanitorAI's personalized For You feed inside Project Σ, as a swipe feed.** (`janitorai.com/?segment=discover`, `/foru/<id>`.) One recommended
 character per full-height swipe slide, with ↑/↓ or j/k navigation, automatically loaded recommendations,
-expandable creator descriptions, creator profile pictures, and Import / Open / Pass actions. Choose **Grid** in settings for Sigma's native browse cards; clicking a card opens the same preview. NSFW stays opt-in in both layouts.
+expandable creator descriptions, creator profile pictures, and Import / Open / Pass actions. The same feed also shows as a grid inside **Online > JanitorAI**: open **Features** and tick **For You** (below). NSFW stays opt-in in both.
 
 ## Screenshots
 | | Desktop | Mobile |
@@ -34,15 +34,32 @@ The rail beside each card, top to bottom:
 
 Tap the description to expand it. Scroll or swipe, ↑/↓ or j/k to move between cards.
 
+### For You in the Online tab
+In **Online > JanitorAI**, open **Features** and tick **For You** (under "From your extensions"). The feed's next 24
+cards show in JanitorAI's own grid, with its own cards, preview and import. Two buttons sit on each of those cards:
+
+| Button | What it does |
+|---|---|
+| 🚫 **Not interested** | Passes the card: it won't come back in your feed (here or in the swipe feed); with **Teach the feed** on, JanitorAI is told too. The button stays lit. Also in the preview. |
+| 📱 **Open in swipe feed** | Jumps to the swipe feed, on that card |
+
+Untick and tick **For You** again for the next 24. A search, a sort or the refresh button brings the site's own results back.
+A For You page beside Characters/Lorebooks (and loading more as you scroll) needs a Sigma feature that isn't out yet.
+
+## Install
+
+1. In Σ, open **Settings > Extensions**, paste `https://github.com/DJLegends1011/sigma-janitor-foryou` and press **Install**, or download the zip from [Releases](https://github.com/DJLegends1011/sigma-janitor-foryou/releases) and use **Install from a File**.
+2. Restart Σ (it has a server half), then switch **Janitor For You** on.
+
 ## Requirements
-- Project Σ with extension API **2.7** (Hosted Browser consumer door).
+- Project Σ 1.5.0 or newer (extension API **2.12**: the Online list and card buttons; the Hosted Browser consumer came in 2.7).
 - Signed in to JanitorAI in Sigma (**Settings > Online > JanitorAI**). The feed is per-account; logged out there is none.
 - Hosted Browser set up (**Settings > Online > Hosted Browser**); janitorai.com is behind a firewall that blocks plain requests.
 
 ## What it reads, writes and sends
 - **Reads:** your JanitorAI session token from Sigma's own JanitorAI login (setting `janitoraiToken`), only to put it in
   the `Authorization` header of the requests below. It never stores or logs it.
-- **Writes:** its four settings (`sendSignals`, `showNsfw`, `minTokens`, `layout`). Browsing itself writes nothing to your library.
+- **Writes:** its three settings (`sendSignals`, `showNsfw`, `minTokens`). Browsing itself writes nothing to your library.
   Import opens Sigma's own JanitorAI preview: its definition fetch, duplicate check and import dialog run there;
   only confirming that native import writes the character into your library. No direct `character.import` call.
 - **Sends** feed requests through the Hosted Browser to `https://janitorai.com/hampter/recsys/`:
@@ -61,7 +78,6 @@ The active Sigma persona name/pronouns are read locally to answer description ma
 | `sendSignals` | `false` | Send view/skip/not-interested signals like the site does |
 | `showNsfw` | `false` | Show cards JanitorAI marks NSFW (only an explicit `true` opts in) |
 | `minTokens` | `100` | Hide cards under this many tokens (filters out "announcement" bots) |
-| `layout` | `swipe` | Swipe feed (default) or native Grid; changing it rebuilds the view |
 
 ## How a new account's feed starts (observed in the site's client)
 1. A new profile has `tag_preferences.status: "pending"`; the site redirects to `/onboarding?step=interests`, an
@@ -77,12 +93,14 @@ The active Sigma persona name/pronouns are read locally to answer description ma
   Cold activation rebuilds Online's pane, can reset its prior search/scroll, and triggers an initial browse request.
   Missing/failing/stalled internals degrade to an informational toast, never a half-wired preview.
 - Creator/tag buttons currently show an honest feature-needed toast; no documented pre-filtered Online navigation door exists.
-- Decide placement: the skill rule is "online browsing lives in the Online tab"; a For you *kind* on the JanitorAI provider
-  would need a core door (kinds are hard-coded), so this ships as a shell view for now.
+- **For You as a mode beside Characters/Lorebooks in Online > JanitorAI**, with the swipe layout and endless loading, once
+  Sigma ships extension content modes (requested). Until then the swipe feed is its own view and Online gets the
+  one-page `browse.list` grid; refreshing that list redraws it from the top, so it can't load more as you scroll.
+- "Open in swipe feed" is on the cards only: from the preview it would leave the preview open over the swipe feed, and no door closes it.
 - `session.js` is a STOPGAP (reads the core JanitorAI token, never refreshes it). Candidate feature request: a provider-session door.
 
 ## Tests
-`node --test test/` from this folder (uses `D:/ProjectSigma-main` or `SIGMA_DIR` for the lint check).
+`node --test test/` from this folder (set `SIGMA_DIR` to your Project Σ checkout for the lint check).
 `test/index.js` makes the directory form work on Node versions that resolve it as a module.
 The equivalent direct suite command is `node --test test/*.test.mjs`.
 

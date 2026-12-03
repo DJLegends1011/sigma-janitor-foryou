@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fillNameMacros, CARD_BATCH, homePath, cardsPath, parseSlate, normalizeCard, passesFilters, makeEvent, cardEventPayloads, avatarUrl, characterUrl } from '../client/core/recsys.js';
 import { stopgapJanitorToken, decodeExpiry } from '../client/core/session.js';
 import { createFeed, createFeedHolder } from '../client/core/feed.js';
-import { toJanitorRow, ROW_MARK } from '../client/core/recsys.js';
+import { toJanitorRow, ROW_MARK, decodeEntities } from '../client/core/recsys.js';
 import { isFeedRow, LIST_BATCH } from '../client/online-list.js';
 import * as swipe from '../client/core/recsys.js';
 import * as preview from '../client/core/preview.js';
@@ -340,6 +340,25 @@ test('list: Pass from the grid hides the card in both faces and tells the site o
     }
 });
 
+test('feed: the swipe view and the Online list asking at once never fetch one cursor twice or end the feed early', async () => {
+    const api = fakeApi({ pages: 4, perPage: 10 });
+    const seen = [];
+    const home = api.home;
+    api.home = async (o) => { seen.push(o?.cursor || ''); await new Promise(r => setTimeout(r, 5)); return home(o); };
+    const feed = createFeed(api, { sleep: async () => {} });
+    const [a, b, c] = await Promise.all([feed.nextRows(12), feed.loadMore(5), feed.nextRows(12)]);
+    assert.equal(new Set(seen).size, seen.length, `each cursor fetched once: ${seen}`);
+    assert.equal(a.length + c.length, 24);
+    assert.equal(new Set([...a, ...c].map(r => r.character_id)).size, 24);
+    assert.equal(feed.position().hasMore, true, 'the feed is not ended early');
+    assert.equal((await feed.nextRows(50)).length, 16, 'the rest of the 40 still comes');
+    void b;
+});
+
+test('row: numeric and named entities decode like the site listing; unknown ones stay', () => {
+    assert.equal(decodeEntities('It&#39;s &#x27;Maki&#x27; &hellip; &amp; &mdash; &bogus; &#0;'), "It's 'Maki' \u2026 & \u2014 &bogus; &#0;");
+});
+
 test('shared feed: current() is one feed, reset() ends the old one and hands a new one', async () => {
     let made = 0, ended = 0;
     const holder = createFeedHolder(() => ({ n: ++made, end: async () => { ended++; } }));
@@ -377,6 +396,8 @@ test('in Σ: For You is a JanitorAI list; Pass / Open in swipe feed show only on
         const ctxFor = (providerId, hit) => Object.freeze({ providerId, key: hit.character_id, hit: Object.freeze({ ...hit }), surface: 'card', anchor: null });
         const open = actions.find(a => a.key.endsWith('/open-swipe'));
         assert.equal(H.actionShows(open, { ...ctxFor('janitorai', ours), surface: 'preview' }), false, 'Open in swipe feed is not offered in the preview (it would stay open over the feed)');
+        const pass = actions.find(a => a.key.endsWith('/pass'));
+        assert.equal(H.actionPressed(pass, ctxFor('janitorai', ours)), false, 'not pressed before any pass');
         for (const a of actions) {
             assert.equal(H.actionShows(a, ctxFor('janitorai', ours)), true, `${a.key} on a For You row`);
             const { [ROW_MARK]: _, ...siteRow } = ours;

@@ -21,6 +21,15 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
 
     const visible = () => entries.filter(e => e.card && !e.filtered);
 
+    // One queue for every public call that pages, hydrates or moves the active card: the swipe view and the
+    // Online list share this feed, and two fill chains at once would fetch one cursor twice and end the feed early.
+    let chain = Promise.resolve();
+    const serial = (fn) => (...args) => {
+        const run = chain.then(() => fn(...args));
+        chain = run.catch(() => {});
+        return run;
+    };
+
     async function emit(name, payload) {
         if (!sendSignals()) return;
         if (!session) {
@@ -125,16 +134,16 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
     }
 
     return {
-        async start() { await fill(2); return show(0); },
-        async next() { await fill(2); return show(index + 1); },
-        async prev() { return show(index - 1); },
-        goTo: (i) => show(i),
+        start: serial(async () => { await fill(2); return show(0); }),
+        next: serial(async () => { await fill(2); return show(index + 1); }),
+        prev: serial(async () => show(index - 1)),
+        goTo: serial((i) => show(i)),
         cards: () => visible().map(v => v.card),
-        loadMore: (ahead = 5) => fill(ahead),
+        loadMore: serial((ahead = 5) => fill(ahead)),
         current: () => active?.card || null,
         position: () => ({ index, loaded: visible().length, hasMore: hasMore || entries.some(e => !e.hydrated), personalizing, hidden: { ...hidden }, scanned: entries.filter(e => e.hydrated).length }),
         markEngaged() { if (active) active.engaged = true; },
-        async notInterested() {
+        notInterested: serial(async () => {
             if (!active) return null;
             const { entry, slate } = active;
             active.engaged = true;
@@ -147,26 +156,26 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
             await leave();
             await fill(2);
             return show(Math.min(index, visible().length - 1));
-        },
-        async end() {
+        }),
+        end: serial(async () => {
             await leave();
             if (session) {
                 await emit('feed.session.ended', { cards_shown: session.shown, duration_ms: Math.max(0, now() - session.started), surface_id: SURFACE_ID });
                 session = null;
             }
             await flush();
-        },
+        }),
         isQuickSkip: (ms) => ms < QUICK_SKIP_MS,
         indexOf: (id) => visible().findIndex(v => v.entry.id === id),
         /** The next `count` cards the Online list has not shown yet, as site rows; marks them listed. */
-        async nextRows(count = 24) {
+        nextRows: serial(async (count = 24) => {
             await fillUnlisted(count);
             const batch = visible().filter(v => !v.listed && v.row).slice(0, count);
             for (const v of batch) v.listed = true;
             return batch.map(v => v.row);
-        },
+        }),
         /** "Not interested" on any card by id (the grid has no active card); with signals on, the site is told too. */
-        async dismiss(id) {
+        dismiss: serial(async (id) => {
             const e = entries.find(x => x.entry.id === id && x.card);
             if (!e) return false;
             if (active?.entry.id === id) { active.engaged = true; await leave(); }
@@ -177,7 +186,7 @@ export function createFeed(api, { filters = () => ({}), sendSignals = () => fals
             e.filtered = true;
             e.dismissed = true;
             return true;
-        },
+        }),
         isDismissed: (id) => !!entries.find(x => x.entry.id === id)?.dismissed,
     };
 }

@@ -42,10 +42,11 @@ export function registerOnlineList(ctx, { feeds, openInSwipe }) {
         label: 'Not interested',
         icon: 'fa-ban',
         when: ({ providerId, hit }) => providerId === PROVIDER && isFeedRow(hit),
-        pressed: ({ key }) => passed.has(key),
+        // passed here, or in the swipe feed (the same feed): never a second "not interested" for one card
+        pressed: ({ key, hit }) => passed.has(key) || !!feeds.peek()?.isDismissed(String(hit?.character_id || key)),
         async run({ key, hit }) {
-            if (passed.has(key)) return toast('Already passed: it will not come back in your feed.');
             const feed = feeds.current();
+            if (passed.has(key) || feed.isDismissed(String(hit.character_id || key))) return toast('Already passed: it will not come back in your feed.');
             const ok = await feed.dismiss(String(hit.character_id || key));
             passed.add(key); // the button repaints pressed once this run settles
             const taught = ctx.settings.get('sendSignals') === true;

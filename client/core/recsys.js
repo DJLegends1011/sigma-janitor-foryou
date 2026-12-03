@@ -108,8 +108,14 @@ export function normalizeCard(item) {
 // The marker a row of ours carries, so a result button can tell the feed's rows from the site's own.
 export const ROW_MARK = 'foryou_impression_id';
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" };
-const decodeEntities = (s) => String(s || '').replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, k) => ENTITIES[k]);
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', hellip: '\u2026', mdash: '\u2014', ndash: '\u2013',
+    lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d', copy: '\u00a9', reg: '\u00ae', trade: '\u2122' };
+const fromCode = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '');
+/** Numeric (&#39; &#x27;) and common named entities, as the site's own listing decodes them; unknown names stay as written. */
+export const decodeEntities = (s) => String(s || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, k) => {
+    if (k[0] === '#') return fromCode(k[1] === 'x' || k[1] === 'X' ? parseInt(k.slice(2), 16) : Number(k.slice(1))) || m;
+    return ENTITIES[k.toLowerCase()] ?? m;
+});
 
 /**
  * A hydrated card as a row of the JanitorAI site's own search (the shape its grid and preview draw), plus ROW_MARK.

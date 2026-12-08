@@ -6,7 +6,7 @@
   <img src="docs/images/desktop.png" alt="The For You swipe feed on desktop, with the action rail beside the card" width="520">
 </p>
 
-> **Status: 0.2.0 work-in-progress.** Swipe feed as its own view, plus a For You list in Online > JanitorAI; import opens Sigma's own JanitorAI preview.
+> **Status: 0.2.0.** Swipe feed as its own view, plus a For You list in Online > JanitorAI; import opens Sigma's own JanitorAI preview; a creator tap opens their characters in Online, and Back returns to the feed.
 
 **JanitorAI's personalized For You feed inside Project Σ, as a swipe feed.** (`janitorai.com/?segment=discover`, `/foru/<id>`.) One recommended
 character per full-height swipe slide, with ↑/↓ or j/k navigation, automatically loaded recommendations,
@@ -34,6 +34,10 @@ The rail beside each card, top to bottom:
 
 Tap the description to expand it. Scroll or swipe, ↑/↓ or j/k to move between cards.
 
+Tap a card's **@creator** to see their characters in **Online > JanitorAI**. A **← For You** button in that creator
+banner, a phone's Back, or Escape takes you back to the feed on the same card (the banner's ✕ just clears the filter).
+Tags don't open anything yet (Sigma can't open Online on a tag).
+
 ### For You in the Online tab
 In **Online > JanitorAI**, open **Features** and tick **For You** (under "From your extensions"). The feed's next 24
 cards show in JanitorAI's own grid, with its own cards, preview and import. Two buttons sit on each of those cards:
@@ -52,7 +56,7 @@ A For You page beside Characters/Lorebooks (and loading more as you scroll) need
 2. Restart Σ (it has a server half), then switch **Janitor For You** on.
 
 ## Requirements
-- Project Σ 1.5.0 or newer (extension API **2.12**: the Online list and card buttons; the Hosted Browser consumer came in 2.7).
+- Project Σ 1.6.0 or newer (extension API **2.13**: `online.open` for creator taps; 2.12 brought the Online list and card buttons, 2.7 the Hosted Browser consumer).
 - Signed in to JanitorAI in Sigma (**Settings > Online > JanitorAI**). The feed is per-account; logged out there is none.
 - Hosted Browser set up (**Settings > Online > Hosted Browser**); janitorai.com is behind a firewall that blocks plain requests.
 

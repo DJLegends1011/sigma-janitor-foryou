@@ -123,3 +123,5 @@
 @media (prefers-reduced-motion: reduce) {
     .jfy-root *, .jfy-root *::before, .jfy-root *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+/* "← For You" in Online > JanitorAI's creator banner (back-to-foryou.js) */
+.jfy-back-foryou { display: inline-flex; align-items: center; gap: var(--space-sm, 6px); white-space: nowrap; }

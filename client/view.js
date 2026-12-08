@@ -12,7 +12,7 @@ async function loadPurifyConfig() {
 const fmt = n => n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
 
 /** The swipe feed (design D). `feeds` is the feed shared with the Online list; `api` the shared transport. */
-export function mountView(el, ctx, { feeds, api }) {
+export function mountView(el, ctx, { feeds, api, back = null }) {
     const esc = s => ctx.CoreAPI.escapeHtml(String(s ?? ''));
     const root = document.createElement('div');
     root.className = 'jfy-root';
@@ -241,7 +241,8 @@ export function mountView(el, ctx, { feeds, api }) {
     }
     async function openCreator(card) {
         const result = await openCreatorInOnline(ctx.commands, card);
-        if (!result.ok && !disposed) toast(result.reason);
+        if (result.ok) back?.arm();
+        else if (!disposed) toast(result.reason);
     }
     async function preview(card) {
         if (previewPending) return;
@@ -341,6 +342,7 @@ export function mountView(el, ctx, { feeds, api }) {
     return {
         enter() {
             entered = true;
+            back?.disarm();
             if (!feed || feed !== feeds.current()) return start();
             return run(async () => { sync(); await feed.goTo(selected); fit(); warm(selected); scheduleScroll(); });
         },

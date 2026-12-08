@@ -12,6 +12,7 @@ import { isFeedRow, LIST_BATCH } from '../client/online-list.js';
 import * as swipe from '../client/core/recsys.js';
 import * as preview from '../client/core/preview.js';
 import { openCreatorInOnline } from '../client/core/online.js';
+import { createBackToForYou, BANNER_NAME_ID } from '../client/back-to-foryou.js';
 import { register } from '../server/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -390,6 +391,66 @@ test('creator: opens Online > JanitorAI on the card\'s creator id; a switched-of
     assert.equal(calls[0][1].creator.name, card.creatorId, 'a missing name falls back to the id');
 });
 
+// a page just big enough for the back button: the banner's actions row, its name, and popups by selector
+function fakePage() {
+    const page = { onlineShown: true, popups: [], name: 'Moonlit', clicks: [] };
+    const el = (tag) => {
+        const node = { tag, id: '', className: '', title: '', innerHTML: '', parent: null, listeners: {},
+            get isConnected() { return !!this.parent; },
+            getClientRects() { return this.parent && page.onlineShown ? [{}] : []; },
+            remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(k => k !== this); this.parent = null; },
+            addEventListener(type, fn) { this.listeners[type] = fn; },
+            click() { this.listeners.click?.(); } };
+        return node;
+    };
+    const actions = { kids: [], prepend(n) { n.parent = this; this.kids.unshift(n); } };
+    page.actions = actions;
+    page.document = {
+        createElement: el,
+        getElementById: (id) => id === BANNER_NAME_ID ? { textContent: page.name } : actions.kids.find(k => k.id === id) || null,
+        querySelector: () => page.bannerGone ? null : actions,
+        querySelectorAll: () => page.popups.map(() => ({ getClientRects: () => [{}] })),
+    };
+    return page;
+}
+function fakeCtx() {
+    const overlays = [];
+    return { overlays, ui: { addOverlay(spec) { overlays.push(spec); return `ext-janitor-foryou-${spec.id}`; } } };
+}
+
+test('back to For You: the banner button, Back and Escape return to the feed; popups, another creator and the ✕ come first', () => {
+    const page = fakePage(), ctx = fakeCtx();
+    let backs = 0;
+    const back = createBackToForYou(ctx, { goBack: () => { backs++; }, document: page.document });
+    const overlay = ctx.overlays[0];
+    assert.equal(overlay.id, 'back');
+    assert.equal(overlay.visible(), false, 'nothing armed: Back is the app\'s');
+    assert.equal(back.arm(), true);
+    const btn = page.actions.kids[0];
+    assert.equal(btn.id, 'ext-janitor-foryou-back', 'the button is the overlay element');
+    assert.equal(overlay.visible(), true);
+    page.popups.push('preview');
+    assert.equal(overlay.visible(), false, 'an open preview takes Back first');
+    page.popups.length = 0;
+    page.name = 'SomeoneElse';
+    assert.equal(overlay.visible(), false, 'another creator opened inside Online is not our trip');
+    page.name = 'Moonlit';
+    page.onlineShown = false;
+    assert.equal(overlay.visible(), false, 'Online not on screen');
+    page.onlineShown = true;
+    overlay.close();
+    assert.equal(backs, 1, 'Back / Escape returns to the feed');
+    assert.equal(page.actions.kids.length, 0, 'and the button goes');
+    assert.equal(overlay.visible(), false);
+    back.arm(); page.actions.kids[0].click();
+    assert.equal(backs, 2, 'the button returns too');
+    back.arm(); overlay.close({ leaving: true });
+    assert.equal(backs, 2, 'switching the extension off never navigates');
+    page.bannerGone = true;
+    assert.equal(back.arm(), false, 'no banner where expected: no button, Back works as before');
+    assert.equal(overlay.visible(), false);
+});
+
 // ---------- in Σ: the list and the result buttons are registered as the site expects ----------
 const kitPath = [process.env.SIGMA_DIR && path.join(process.env.SIGMA_DIR, 'tools/extension-kit/index.mjs'),
     'D:/ProjectSigma-main/tools/extension-kit/index.mjs'].filter(Boolean).find(p => fs.existsSync(p));
@@ -426,7 +487,10 @@ test('in Σ: For You is a JanitorAI list; Pass / Open in swipe feed show only on
         const rows = await H.runList('janitor-foryou/foryou', { providerId: 'janitorai' });
         assert.deepEqual(rows, []);
         assert.ok(toasts.some(([t, k]) => /^Janitor For You: /.test(t) && k === 'error'), JSON.stringify(toasts));
-        // the creator button's door: this Σ has online.open and refuses an unknown site by throwing
+        // the back button's overlay joined the app's stack at init, below the app's dialogs' tiers
+        const ovl = page.log.overlays.find(([verb, cfg]) => verb === 'register' && cfg.id === 'ext-janitor-foryou-back');
+        assert.ok(ovl, JSON.stringify(page.log.overlays.map(([v, c]) => [v, c?.id ?? c])));
+        assert.equal(typeof ovl[1].visible, 'function');
         // the creator button's door: this Σ's contract has online.open, and the button's call reaches it with JanitorAI's creator id
         assert.equal(page.registry.hasCommand('online.open'), true);
         const card = normalizeCard(fx.cards.items[0]);

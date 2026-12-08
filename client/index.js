@@ -4,6 +4,7 @@ import { mountView } from './view.js';
 import { createApi } from './api.js';
 import { createFeed, createFeedHolder } from './core/feed.js';
 import { registerOnlineList } from './online-list.js';
+import { createBackToForYou } from './back-to-foryou.js';
 
 const VIEW = 'ext:janitor-foryou/foryou';
 let view = null;
@@ -17,6 +18,7 @@ export default {
             sendSignals: () => ctx.settings.get('sendSignals') === true,
         }));
         let pendingFocus = '';
+        const back = createBackToForYou(ctx, { goBack: () => ctx.commands.run('view.switch', { view: VIEW }) });
 
         ctx.ui.contribute('app.action', {
             id: 'foryou',
@@ -32,7 +34,7 @@ export default {
             icon: 'fa-wand-magic-sparkles',
             render(el) {
                 view?.dispose();
-                view = mountView(el, ctx, { feeds, api });
+                view = mountView(el, ctx, { feeds, api, back });
                 if (pendingFocus) { view.focus(pendingFocus); pendingFocus = ''; }
             },
             enter: () => view?.enter(),

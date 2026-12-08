@@ -1,5 +1,6 @@
 import { fillNameMacros, backdropPlan, avatarUrl } from './core/recsys.js';
 import { stopgapReadyProviderPreview } from './core/preview.js';
+import { openCreatorInOnline, TAG_NEEDS_DOOR } from './core/online.js';
 
 let purifyConfig;
 async function loadPurifyConfig() {
@@ -80,7 +81,7 @@ export function mountView(el, ctx, { feeds, api }) {
             <div class="jfy-stage"><img class="jfy-portrait" src="${esc(avatarUrl(c.avatar, 900))}" alt="" referrerpolicy="no-referrer" loading="${i <= selected + 3 ? 'eager' : 'lazy'}" decoding="async">${c.nsfw ? '<span class="jfy-nsfw">NSFW</span>' : ''}</div>
             <div class="jfy-scrim"></div><div class="jfy-dim"></div>
             <div class="jfy-info">
-                <div class="jfy-creator"><button type="button" class="jfy-handle" data-act="creator">${creatorImage(c)}@${esc(c.creatorName)}</button>${c.creatorVerified ? '<i class="fa-solid fa-circle-check" aria-label="Verified"></i>' : ''}<span class="jfy-dot">·</span>${fmt(c.followers)} followers</div>
+                <div class="jfy-creator"><button type="button" class="jfy-handle" data-act="creator" title="See ${esc(c.creatorName)}'s characters in Online">${creatorImage(c)}@${esc(c.creatorName)}</button>${c.creatorVerified ? '<i class="fa-solid fa-circle-check" aria-label="Verified"></i>' : ''}<span class="jfy-dot">·</span>${fmt(c.followers)} followers</div>
                 <h2 class="jfy-name">${esc(c.name)}</h2>
                 <div class="jfy-desc" data-act="expand" role="button" tabindex="0" aria-expanded="false"><div class="jfy-desc-inner">${description(c)}</div></div>
                 <div class="jfy-tags">${tagHtml(c, 6)}</div>
@@ -238,7 +239,10 @@ export function mountView(el, ctx, { feeds, api }) {
             if (scroller && Math.abs(scroller.scrollTop - top) > 4) scroller.scrollTop = top;
         }, 650);
     }
-    const openOnlineFilter = () => toast('Opening Online on a creator/tag needs a Sigma feature (requested)');
+    async function openCreator(card) {
+        const result = await openCreatorInOnline(ctx.commands, card);
+        if (!result.ok && !disposed) toast(result.reason);
+    }
     async function preview(card) {
         if (previewPending) return;
         previewPending = true;
@@ -276,7 +280,8 @@ export function mountView(el, ctx, { feeds, api }) {
         } else if (act === 'expand') {
             if (ev.target.closest('a') && target.classList.contains('jfy-desc')) return;
             toggleDescription(target);
-        } else if (act === 'creator' || act === 'tag') openOnlineFilter();
+        } else if (act === 'creator' && card) openCreator(card);
+        else if (act === 'tag') toast(TAG_NEEDS_DOOR);
         else if (card && (act === 'open' || act === 'import')) {
             const actionFeed = feed;
             run(async () => { await actionFeed.goTo(actionFeed.cards().findIndex(c => c.id === card.id)); actionFeed.markEngaged(); });

@@ -11,6 +11,7 @@ import { toJanitorRow, ROW_MARK, decodeEntities } from '../client/core/recsys.js
 import { isFeedRow, LIST_BATCH } from '../client/online-list.js';
 import * as swipe from '../client/core/recsys.js';
 import * as preview from '../client/core/preview.js';
+import { openCreatorInOnline } from '../client/core/online.js';
 import { register } from '../server/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -372,6 +373,23 @@ test('shared feed: current() is one feed, reset() ends the old one and hands a n
     assert.equal(ended, 1);
 });
 
+test('creator: opens Online > JanitorAI on the card\'s creator id; a switched-off site, a throw and no id answer a reason', async () => {
+    const calls = [];
+    const commands = (answer) => ({ run: async (name, args) => { calls.push([name, args]); if (answer instanceof Error) throw answer; return answer; } });
+    const card = normalizeCard(fx.cards.items[0]);
+    assert.ok(card.creatorId, 'fixture card carries a creator id');
+    assert.deepEqual(await openCreatorInOnline(commands(true), card), { ok: true });
+    assert.deepEqual(calls[0], ['online.open', { provider: 'janitorai', creator: { id: card.creatorId, name: card.creatorName } }]);
+    assert.match((await openCreatorInOnline(commands(false), card)).reason, /Settings > Online/);
+    assert.match((await openCreatorInOnline(commands(undefined), card)).reason, /Settings > Online/, 'undefined (no such command) is a refusal, not success');
+    assert.match((await openCreatorInOnline(commands(new Error('online.open: unknown site')), card)).reason, /unknown site/);
+    calls.length = 0;
+    assert.equal((await openCreatorInOnline(commands(true), { ...card, creatorId: '' })).ok, false);
+    assert.equal(calls.length, 0, 'no id: nothing is asked');
+    await openCreatorInOnline(commands(true), { ...card, creatorName: '' });
+    assert.equal(calls[0][1].creator.name, card.creatorId, 'a missing name falls back to the id');
+});
+
 // ---------- in Σ: the list and the result buttons are registered as the site expects ----------
 const kitPath = [process.env.SIGMA_DIR && path.join(process.env.SIGMA_DIR, 'tools/extension-kit/index.mjs'),
     'D:/ProjectSigma-main/tools/extension-kit/index.mjs'].filter(Boolean).find(p => fs.existsSync(p));
@@ -408,6 +426,12 @@ test('in Σ: For You is a JanitorAI list; Pass / Open in swipe feed show only on
         const rows = await H.runList('janitor-foryou/foryou', { providerId: 'janitorai' });
         assert.deepEqual(rows, []);
         assert.ok(toasts.some(([t, k]) => /^Janitor For You: /.test(t) && k === 'error'), JSON.stringify(toasts));
+        // the creator button's door: this Σ has online.open and refuses an unknown site by throwing
+        // the creator button's door: this Σ's contract has online.open, and the button's call reaches it with JanitorAI's creator id
+        assert.equal(page.registry.hasCommand('online.open'), true);
+        const card = normalizeCard(fx.cards.items[0]);
+        await openCreatorInOnline({ run: (name, args) => page.registry.runCommand(name, args) }, card);
+        assert.deepEqual(page.log.commands.filter(([name]) => name === 'online.open'), [['online.open', { provider: 'janitorai', creator: { id: card.creatorId, name: card.creatorName } }]]);
     } finally {
         page?.close();
         await sigma.close();

@@ -92,7 +92,8 @@ The active Sigma persona name/pronouns are read locally to answer description ma
   `window.ProviderRegistry` activation/deactivation calls, pending **Online Browse - Extension Content Modes**.
   Cold activation rebuilds Online's pane, can reset its prior search/scroll, and triggers an initial browse request.
   Missing/failing/stalled internals degrade to an informational toast, never a half-wired preview.
-- Creator/tag buttons currently show an honest feature-needed toast; no documented pre-filtered Online navigation door exists.
+- A creator opens Online > JanitorAI on their characters (Sigma's `online.open`, api 2.13). A tag still shows a
+  feature-needed toast: `online.open` takes no tag yet (requested).
 - **For You as a mode beside Characters/Lorebooks in Online > JanitorAI**, with the swipe layout and endless loading, once
   Sigma ships extension content modes (requested). Until then the swipe feed is its own view and Online gets the
   one-page `browse.list` grid; refreshing that list redraws it from the top, so it can't load more as you scroll.

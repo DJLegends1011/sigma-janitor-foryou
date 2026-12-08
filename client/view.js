@@ -363,6 +363,7 @@ export function mountView(el, ctx, { feeds, api, back = null }) {
             if (entered && feed && scroller) sync();
         },
         dispose() {
+            back?.disarm();
             disposed = true; entered = false; generation++;
             disconnect();
             const oldFeed = feed; busy.finally(() => oldFeed?.end());

@@ -14,7 +14,9 @@ export const OTHER_POPUPS = [
     '.modal-overlay:not(.hidden)', '.cl-modal.visible', '.confirm-modal:not(.hidden)', '.cl-confirm-overlay:not(.hidden)',
     '.mobile-sheet-overlay:not(.hidden)', '.mobile-online-search-overlay:not(.hidden)', '.mobile-avatar-viewer',
     '#browseAvatarViewer', '#galleryViewerModal.visible', '#clContextMenu.visible', '.custom-select-menu:not(.hidden)',
-    'body > .dropdown-menu:not(.hidden)', '#tagFilterPopup:not(.hidden)',
+    'body > .dropdown-menu:not(.hidden)', '#tagFilterPopup:not(.hidden)', '#playlistFilterPopup:not(.hidden)',
+    // the topbar's own menus (a phone's Back closes them at a later tier than ours)
+    '#searchSettingsMenu:not(.hidden)', '#moreOptionsMenu:not(.hidden)', '#notificationsDropdown:not(.hidden)', '#advFilterPanel:not(.hidden)',
 ].join(', ');
 
 const shown = el => !!el && el.getClientRects().length > 0;

@@ -94,6 +94,9 @@ The active Sigma persona name/pronouns are read locally to answer description ma
   Missing/failing/stalled internals degrade to an informational toast, never a half-wired preview.
 - A creator opens Online > JanitorAI on their characters (Sigma's `online.open`, api 2.13). A tag still shows a
   feature-needed toast: `online.open` takes no tag yet (requested).
+- **STOPGAP "← For You":** `client/back-to-foryou.js` puts a button in JanitorAI's creator banner (core markup) and
+  registers it with `ctx.ui.addOverlay`, so Back/Escape return to the feed; it steps aside while another popup is open.
+  Replace it once Sigma sends Back to the view that ran `online.open` (requested: "Back returns to the view that sent you").
 - **For You as a mode beside Characters/Lorebooks in Online > JanitorAI**, with the swipe layout and endless loading, once
   Sigma ships extension content modes (requested). Until then the swipe feed is its own view and Online gets the
   one-page `browse.list` grid; refreshing that list redraws it from the top, so it can't load more as you scroll.
